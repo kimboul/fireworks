@@ -94,7 +94,7 @@ class Pool {
           vColor = aColor;
           vAlpha = aAlpha;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = aSize * uPixelRatio * (280.0 / max(1.0, -mv.z));
+          gl_PointSize = min(28.0, aSize * uPixelRatio * (220.0 / max(1.0, -mv.z)));
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -108,8 +108,9 @@ class Pool {
           if (r > 1.0) discard;
           float core = exp(-r * mix(4.8, 1.6, uSmoke));
           float halo = exp(-r * mix(1.7, 0.9, uSmoke));
-          float a = vAlpha * mix(core + halo * 0.45, halo * 0.55, uSmoke);
-          vec3 col = vColor * mix(1.15 + core * 0.8, 1.0, uSmoke);
+          float a = vAlpha * mix(core + halo * 0.28, halo * 0.42, uSmoke);
+          vec3 col = vColor * mix(0.72 + core * 0.28, 0.85, uSmoke);
+          col = min(col, vec3(0.92));
           gl_FragColor = vec4(col, a);
         }
       `,
@@ -194,22 +195,23 @@ class Pool {
       const flags = this.flags[i];
       if (flags & 1) {
         const strobe = Math.sin(time * 38 + this.seed[i] * 12);
-        bright *= strobe > 0.15 ? 1.35 : 0.08;
+        bright *= strobe > 0.15 ? 1.05 : 0.08;
       }
       if (flags & 2) {
         bright *= 0.55 + 0.45 * Math.abs(Math.sin(time * 22 + this.seed[i] * 9));
-        if (Math.random() < 0.08) bright *= 1.8;
+        if (Math.random() < 0.08) bright *= 1.2;
       }
       if (flags & 4) bright *= 0.82 + 0.18 * Math.sin(time * 14 + this.seed[i]);
+      bright = Math.min(bright, this.smoke ? 0.7 : 0.82);
 
       this.col[i3] = lerp(this.col0[i3], this.col1[i3], t);
       this.col[i3 + 1] = lerp(this.col0[i3 + 1], this.col1[i3 + 1], t);
       this.col[i3 + 2] = lerp(this.col0[i3 + 2], this.col1[i3 + 2], t);
-      this.drawCol[i3] = this.col[i3] * bright;
-      this.drawCol[i3 + 1] = this.col[i3 + 1] * bright;
-      this.drawCol[i3 + 2] = this.col[i3 + 2] * bright;
-      this.drawAlpha[i] = this.smoke ? fade * 0.38 : fade;
-      this.drawSize[i] = this.baseSize[i] * (this.smoke ? 1 + t * 2.4 : 1 - t * 0.35);
+      this.drawCol[i3] = Math.min(0.9, this.col[i3] * bright);
+      this.drawCol[i3 + 1] = Math.min(0.9, this.col[i3 + 1] * bright);
+      this.drawCol[i3 + 2] = Math.min(0.9, this.col[i3 + 2] * bright);
+      this.drawAlpha[i] = this.smoke ? fade * 0.32 : Math.min(0.78, fade * 0.82);
+      this.drawSize[i] = Math.min(this.smoke ? 7.5 : 2.4, this.baseSize[i] * (this.smoke ? 1 + t * 2.4 : 1 - t * 0.35));
 
       if (!this.smoke && this.trail[i] > 0 && sparkPool && Math.random() < this.trail[i]) {
         sparkPool.spawn(
@@ -237,7 +239,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 0.86;
 renderer.setClearColor(0x05060d, 1);
 
 const scene = new THREE.Scene();
@@ -271,7 +273,7 @@ const sky = new THREE.Mesh(
         vec3 hor = vec3(0.09, 0.05, 0.055);
         vec3 col = mix(hor, mid, smoothstep(0.28, 0.52, h));
         col = mix(col, top, smoothstep(0.5, 0.95, h));
-        col += uFlash * uFlashColor * (0.18 + 0.35 * (1.0 - h));
+        col += uFlash * uFlashColor * (0.05 + 0.08 * (1.0 - h));
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -362,7 +364,7 @@ const water = new THREE.Mesh(
         float wave = sin(vW.x * 0.35 + uTime * 0.8) * 0.012 + sin(vW.x * 1.1 - uTime * 1.3) * 0.008;
         vec3 col = vec3(0.012, 0.022, 0.04) + wave;
         float fade = smoothstep(0.0, 0.55, vUv.y);
-        col += uFlash * uFlashColor * 0.16 * fade;
+        col += uFlash * uFlashColor * 0.06 * fade;
         gl_FragColor = vec4(col, 0.88);
       }
     `,
@@ -413,7 +415,7 @@ scene.add(new THREE.AmbientLight(0x1a2238, 0.55));
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), isMobile ? 0.72 : 0.95, 0.55, 0.12);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), isMobile ? 0.28 : 0.34, 0.32, 0.48);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -424,7 +426,12 @@ let autoShow = true;
 let soundOn = false;
 let audioCtx = null;
 let flash = 0;
+const FLASH_CAP = 0.2;
 let flashColor = new THREE.Color(1, 0.82, 0.55);
+
+function addFlash(amount) {
+  flash = Math.min(FLASH_CAP, flash + amount);
+}
 let finaleDone = false;
 let yearCelebrated = false;
 let lastAuto = 0;
@@ -461,8 +468,8 @@ function puffSmoke(x, y, z, n, spread, size) {
 }
 
 function ignition(pos) {
-  occupyLight(pos, new THREE.Color(1, 0.75, 0.35), 8, 0.18);
-  flash = Math.max(flash, 0.18);
+  occupyLight(pos, new THREE.Color(1, 0.75, 0.35), 3.2, 0.18);
+  addFlash(0.06);
   puffSmoke(pos.x, pos.y, pos.z, isMobile ? 6 : 10, 0.35, 1.4);
   for (let i = 0; i < (isMobile ? 14 : 24); i++) {
     sparks.spawn(
@@ -504,7 +511,7 @@ function spawnRocket(target, shell, delay = 0) {
 }
 
 function burstMine(pos, pal) {
-  occupyLight(new THREE.Vector3(pos.x, pos.y + 2, pos.z), new THREE.Color(pal.a[0], pal.a[1], pal.a[2]), 10, 0.35);
+  occupyLight(new THREE.Vector3(pos.x, pos.y + 2, pos.z), new THREE.Color(pal.a[0], pal.a[1], pal.a[2]), 4.2, 0.35);
   const n = isMobile ? 70 : 120;
   for (let i = 0; i < n; i++) {
     const a = rand(-0.7, 0.7);
@@ -548,8 +555,8 @@ function sphereDir() {
 
 function burst(pos, shell, pal, scale = 1) {
   const color = new THREE.Color(pal.a[0], pal.a[1], pal.a[2]);
-  occupyLight(pos, color, 16 * scale, 0.45);
-  flash = Math.max(flash, 0.55 * scale);
+  occupyLight(pos, color, 5.5 * scale, 0.45);
+  addFlash(0.09 * scale);
   flashColor.copy(color);
   puffSmoke(pos.x, pos.y, pos.z, isMobile ? 8 : 14, 0.7 * scale, 2.1 * scale);
   playBoom(pos, scale);
@@ -646,7 +653,8 @@ function burstCrossette(pos, pal, q) {
       const px = star.x + star.vx * 0.48;
       const py = star.y + star.vy * 0.48 - 0.7;
       const pz = star.z + star.vz * 0.48;
-      occupyLight(new THREE.Vector3(px, py, pz), new THREE.Color(pal.a[0], pal.a[1], pal.a[2]), 6, 0.18);
+      occupyLight(new THREE.Vector3(px, py, pz), new THREE.Color(pal.a[0], pal.a[1], pal.a[2]), 2.6, 0.18);
+      addFlash(0.03);
       for (let k = 0; k < 4; k++) {
         const ang = (k / 4) * Math.PI * 2 + rand(0, 0.4);
         sparks.spawn(
@@ -866,7 +874,7 @@ function updateCountdown() {
   const now = new Date();
   const pastMidnight = now.getHours() === 0 && now.getMinutes() < 20;
   if (pastMidnight || yearCelebrated) {
-    countdownEl.innerHTML = `Happy New Year 2027<small>local time ${now.toLocaleTimeString()}</small>`;
+    countdownEl.innerHTML = `<small>local time ${now.toLocaleTimeString()}</small>`;
     bigcountEl.classList.remove('show');
     greetingEl.classList.add('show');
     if (!yearCelebrated) {
@@ -972,7 +980,7 @@ function tick() {
   sparks.update(dt, wind, time, sparks);
   smoke.update(dt, wind, time, null);
 
-  flash *= Math.exp(-dt * 4.2);
+  flash = Math.min(FLASH_CAP, flash * Math.exp(-dt * 4.2));
   skyUniforms.uFlash.value = flash;
   skyUniforms.uFlashColor.value.copy(flashColor);
   skyUniforms.uTime.value = time;
