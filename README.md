@@ -4,6 +4,7 @@ A New Year fireworks simulator in Three.js. Static site — open `index.html` or
 
 Live: https://kimboul.github.io/fireworks/
 
-- Tap or click to launch a shell toward that spot
+- Default FPV drone camera; toggle Wide for the static skyline view
+- Tap to launch a shell, drag or WASD to steer
 - Auto show runs continuously
 - Countdown uses your local timezone; midnight triggers a finale
