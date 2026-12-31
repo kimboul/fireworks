@@ -3,6 +3,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { createSpatialAudio } from './audio.js';
+import { createDroneCamera } from './drone.js';
 
 const canvas = document.getElementById('c');
 const countdownEl = document.getElementById('countdown');
@@ -10,6 +12,7 @@ const bigcountEl = document.getElementById('bigcount');
 const greetingEl = document.getElementById('greeting');
 const muteBtn = document.getElementById('mute');
 const autoBtn = document.getElementById('auto');
+const viewBtn = document.getElementById('view');
 const bootEl = document.getElementById('boot');
 
 const isMobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 720;
@@ -420,11 +423,13 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 const rockets = [];
+const audio = createSpatialAudio({ camera, isMobile });
+const drone = createDroneCamera({ camera, rockets, isMobile });
 const events = [];
 const wind = { x: 0.35, z: 0.08 };
 let autoShow = true;
 let soundOn = false;
-let audioCtx = null;
+let userMuted = false;
 let flash = 0;
 const FLASH_CAP = 0.2;
 let flashColor = new THREE.Color(1, 0.82, 0.55);
@@ -479,7 +484,7 @@ function ignition(pos) {
       rand(0.18, 0.45), rand(0.7, 1.4), 1.8, 8, 4, 0
     );
   }
-  playLaunch(pos);
+  audio.playLaunch(pos);
 }
 
 function spawnRocket(target, shell, delay = 0) {
@@ -505,6 +510,7 @@ function spawnRocket(target, shell, delay = 0) {
     }
     ignition(mortar);
     rockets.push(rocket);
+    audio.startWhistle(rocket);
   };
   if (delay > 0) later(delay, launch);
   else launch();
@@ -526,7 +532,7 @@ function burstMine(pos, pal) {
     );
   }
   puffSmoke(pos.x, pos.y + 0.4, pos.z, 8, 0.5, 1.6);
-  playBoom(pos, 0.7);
+  audio.playBoom(pos, 0.7, 'mine');
 }
 
 function startFountain(pos, pal) {
@@ -559,7 +565,7 @@ function burst(pos, shell, pal, scale = 1) {
   addFlash(0.09 * scale);
   flashColor.copy(color);
   puffSmoke(pos.x, pos.y, pos.z, isMobile ? 8 : 14, 0.7 * scale, 2.1 * scale);
-  playBoom(pos, scale);
+  audio.playBoom(pos, scale, shell);
 
   const quality = isMobile ? 0.72 : 1;
   if (shell === 'peony') burstPeony(pos, pal, 90 * quality * scale, 11 * scale, 1.15, 0.15);
@@ -663,7 +669,7 @@ function burstCrossette(pos, pal, q) {
           pal.a, pal.b, rand(0.7, 1.05), 1.35, 0.9, 7, 4, 0.25
         );
       }
-      playBoom(new THREE.Vector3(px, py, pz), 0.35);
+      audio.playBoom(new THREE.Vector3(px, py, pz), 0.35, 'crossette');
     });
   }
 }
@@ -681,7 +687,7 @@ function burstDragon(pos, pal, q) {
         const e = sphereDir();
         sparks.spawn(p.x, p.y, p.z, e.x * 4, e.y * 4, e.z * 4, [1, 0.95, 0.8], pal.b, rand(0.2, 0.45), 1.1, 1.4, 6, 2, 0);
       }
-      playCrackle(p);
+      audio.playCrackle(p);
     });
   }
 }
@@ -738,102 +744,21 @@ function updateRockets(dt, time) {
 
     const apex = r.vel.y < 1.6 || r.pos.y >= r.dest.y || r.age > 2.6;
     if (apex) {
+      audio.stopWhistle(r);
       burst(r.pos.clone(), r.shell, r.hue, 1);
       rockets.splice(i, 1);
     }
   }
 }
 
-function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-}
-
-function envGain(duration, peak) {
-  const g = audioCtx.createGain();
-  const now = audioCtx.currentTime;
-  g.gain.setValueAtTime(0.0001, now);
-  g.gain.exponentialRampToValueAtTime(peak, now + 0.012);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + duration);
-  g.connect(audioCtx.destination);
-  return g;
-}
-
-function noiseBuffer(seconds) {
-  const n = Math.floor(audioCtx.sampleRate * seconds);
-  const buf = audioCtx.createBuffer(1, n, audioCtx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
-  return buf;
-}
-
-function playLaunch(pos) {
-  if (!soundOn) return;
-  ensureAudio();
-  const dist = camera.position.distanceTo(pos);
-  const delay = dist / 90;
-  const t = audioCtx.currentTime + delay;
-  const src = audioCtx.createBufferSource();
-  src.buffer = noiseBuffer(0.35);
-  const f = audioCtx.createBiquadFilter();
-  f.type = 'bandpass';
-  f.frequency.value = 900;
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.08 / (1 + dist * 0.03), t + 0.02);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
-  src.connect(f); f.connect(g); g.connect(audioCtx.destination);
-  src.start(t); src.stop(t + 0.35);
-}
-
-function playBoom(pos, scale) {
-  if (!soundOn) return;
-  ensureAudio();
-  const dist = camera.position.distanceTo(pos);
-  const delay = dist / 70;
-  const t0 = audioCtx.currentTime + delay;
-  const peak = clamp(0.22 * scale / (1 + dist * 0.025), 0.03, 0.28);
-
-  const osc = audioCtx.createOscillator();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(78, t0);
-  osc.frequency.exponentialRampToValueAtTime(32, t0 + 0.45);
-  const og = audioCtx.createGain();
-  og.gain.setValueAtTime(0.0001, t0);
-  og.gain.exponentialRampToValueAtTime(peak, t0 + 0.02);
-  og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.55);
-  osc.connect(og); og.connect(audioCtx.destination);
-  osc.start(t0); osc.stop(t0 + 0.58);
-
-  const src = audioCtx.createBufferSource();
-  src.buffer = noiseBuffer(0.5);
-  const f = audioCtx.createBiquadFilter();
-  f.type = 'lowpass';
-  f.frequency.value = 420;
-  const ng = audioCtx.createGain();
-  ng.gain.setValueAtTime(0.0001, t0);
-  ng.gain.exponentialRampToValueAtTime(peak * 0.9, t0 + 0.015);
-  ng.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
-  src.connect(f); f.connect(ng); ng.connect(audioCtx.destination);
-  src.start(t0); src.stop(t0 + 0.5);
-}
-
-function playCrackle(pos) {
-  if (!soundOn) return;
-  ensureAudio();
-  const dist = camera.position.distanceTo(pos);
-  const t0 = audioCtx.currentTime + dist / 70;
-  const src = audioCtx.createBufferSource();
-  src.buffer = noiseBuffer(0.08);
-  const f = audioCtx.createBiquadFilter();
-  f.type = 'highpass';
-  f.frequency.value = 1800;
-  const g = audioCtx.createGain();
-  g.gain.setValueAtTime(0.0001, t0);
-  g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.005);
-  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.07);
-  src.connect(f); f.connect(g); g.connect(audioCtx.destination);
-  src.start(t0); src.stop(t0 + 0.08);
+function unlockAudioFromGesture() {
+  audio.ensure();
+  if (!userMuted && !soundOn) {
+    soundOn = true;
+    audio.setEnabled(true);
+    muteBtn.setAttribute('aria-pressed', 'true');
+    muteBtn.textContent = 'Sound on';
+  }
 }
 
 function msUntilLocalMidnight() {
@@ -921,37 +846,68 @@ function pointerToTarget(ev) {
   pointer.x = (x / innerWidth) * 2 - 1;
   pointer.y = -(y / innerHeight) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
-  if (raycaster.ray.intersectPlane(aimPlane, aimHit)) {
-    aimHit.x = clamp(aimHit.x, -20, 20);
-    aimHit.y = clamp(aimHit.y, 12, 30);
-    aimHit.z = clamp(aimHit.z, -10, 4);
-    return aimHit.clone();
-  }
-  return new THREE.Vector3(rand(-10, 10), 20, -2);
+  const ahead = drone.getMode() === 'fpv' ? 20 : 28;
+  aimHit.copy(camera.position).addScaledVector(raycaster.ray.direction, ahead);
+  aimHit.x = clamp(aimHit.x, -20, 20);
+  aimHit.y = clamp(aimHit.y, 12, 30);
+  aimHit.z = clamp(aimHit.z, -10, 4);
+  return aimHit.clone();
 }
 
-function onPointer(ev) {
+const gesture = { id: null, x: 0, y: 0, moved: false };
+
+canvas.addEventListener('pointerdown', (ev) => {
   if (ev.target.closest && ev.target.closest('button')) return;
-  if (!soundOn && muteBtn.getAttribute('aria-pressed') === 'pending') {
-    /* first gesture unlocks audio context later if they enable sound */
+  gesture.id = ev.pointerId;
+  gesture.x = ev.clientX;
+  gesture.y = ev.clientY;
+  gesture.moved = false;
+  canvas.setPointerCapture?.(ev.pointerId);
+});
+canvas.addEventListener('pointermove', (ev) => {
+  if (gesture.id !== ev.pointerId) return;
+  const dx = ev.clientX - gesture.x;
+  const dy = ev.clientY - gesture.y;
+  if (!gesture.moved && Math.hypot(dx, dy) > 10) gesture.moved = true;
+  if (gesture.moved && drone.getMode() === 'fpv') {
+    drone.steer(dx, dy);
+    gesture.x = ev.clientX;
+    gesture.y = ev.clientY;
   }
-  ensureAudio();
-  const target = pointerToTarget(ev);
-  spawnRocket(target, pick(SHELLS));
+});
+function endGesture(ev) {
+  if (gesture.id !== ev.pointerId) return;
+  if (!gesture.moved) {
+    unlockAudioFromGesture();
+    spawnRocket(pointerToTarget(ev), pick(SHELLS));
+  } else {
+    drone.endDrag();
+    unlockAudioFromGesture();
+  }
+  gesture.id = null;
 }
-canvas.addEventListener('pointerdown', onPointer);
+canvas.addEventListener('pointerup', endGesture);
+canvas.addEventListener('pointercancel', endGesture);
 
 muteBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   soundOn = !soundOn;
+  userMuted = !soundOn;
   muteBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
   muteBtn.textContent = soundOn ? 'Sound on' : 'Sound off';
-  if (soundOn) ensureAudio();
+  audio.setEnabled(soundOn);
 });
 autoBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   autoShow = !autoShow;
   autoBtn.setAttribute('aria-pressed', autoShow ? 'true' : 'false');
+});
+viewBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const next = drone.getMode() === 'fpv' ? 'wide' : 'fpv';
+  drone.setMode(next);
+  viewBtn.setAttribute('aria-pressed', next === 'fpv' ? 'true' : 'false');
+  viewBtn.textContent = next === 'fpv' ? 'FPV' : 'Wide';
 });
 
 function tick() {
@@ -997,8 +953,8 @@ function tick() {
     }
   }
 
-  camera.position.x = Math.sin(time * 0.07) * 0.6;
-  camera.lookAt(0, 10.5, 0);
+  const droneSpeed = drone.update(dt, time);
+  audio.update(droneSpeed);
 
   composer.render();
   requestAnimationFrame(tick);

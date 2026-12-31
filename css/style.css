@@ -125,8 +125,11 @@ html, body {
   right: max(12px, env(safe-area-inset-right));
   bottom: max(12px, env(safe-area-inset-bottom));
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   pointer-events: auto;
+  max-width: min(92vw, 360px);
 }
 
 button {
