@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Fireworks 2027</title>
+  <meta name="description" content="A New Year fireworks simulator. Tap the sky, watch the show, and count down to midnight in your local time." />
+  <meta name="theme-color" content="#05060d" />
+  <meta property="og:title" content="Fireworks 2027" />
+  <meta property="og:description" content="A New Year fireworks show in the browser." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">
+    <div class="top">
+      <div class="kicker">New Year's Eve</div>
+      <div id="countdown">—<small>until midnight, local time</small></div>
+    </div>
+    <div id="bigcount"></div>
+    <div id="greeting">
+      <h1>Happy New Year 2027</h1>
+      <p>The show continues</p>
+    </div>
+    <div class="hint">Tap the sky to launch a shell</div>
+    <div class="controls">
+      <button id="mute" type="button" aria-pressed="false">Sound off</button>
+      <button id="auto" type="button" aria-pressed="true">Auto show</button>
+    </div>
+  </div>
+  <div id="boot"><span>Lighting the sky</span></div>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
